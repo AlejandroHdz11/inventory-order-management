@@ -3,6 +3,8 @@ module github.com/AlejandroHdz11/inventory-order-management-v1
 go 1.27
 
 require (
+	github.com/go-chi/chi/v5 v5.5.0
+	github.com/joho/godotenv v1.5.1
 	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/stretchr/testify v1.12.1
 )

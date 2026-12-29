@@ -10,10 +10,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/AlejandroHdz11/inventory-order-management-v1/backend/internal/db"
-	"github.com/AlejandroHdz11/inventory-order-management-v1/backend/internal/domain"
-	"github.com/AlejandroHdz11/inventory-order-management-v1/backend/internal/repository"
-	"github.com/AlejandroHdz11/inventory-order-management-v1/backend/internal/service"
+	"github.com/AlejandroHdz11/inventory-order-management-v1/internal/db"
+	"github.com/AlejandroHdz11/inventory-order-management-v1/internal/domain"
+	"github.com/AlejandroHdz11/inventory-order-management-v1/internal/repository"
+	"github.com/AlejandroHdz11/inventory-order-management-v1/internal/service"
 )
 
 // TestStockIntegrity100ConcurrentOrders tests the critical concurrency scenario:

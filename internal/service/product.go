@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 
-	"github.com/AlejandroHdz11/inventory-order-management-v1/backend/internal/domain"
+	"github.com/AlejandroHdz11/inventory-order-management-v1/internal/domain"
 )
 
 // ProductService implements domain.ProductService

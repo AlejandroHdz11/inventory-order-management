@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/AlejandroHdz11/inventory-order-management-v1/backend/internal/domain"
+	"github.com/AlejandroHdz11/inventory-order-management-v1/internal/domain"
 )
 
 // OrderRepository implements domain.OrderRepository for SQL Server
