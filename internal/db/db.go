@@ -18,6 +18,7 @@ func InitDB(connectionString string) (*sql.DB, error) {
 	// Test connection
 	err = db.Ping()
 	if err != nil {
+		db.Close()
 		return nil, fmt.Errorf("failed to ping database: %w", err)
 	}
 

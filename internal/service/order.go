@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/AlejandroHdz11/inventory-order-management-v1/internal/domain"
 )
@@ -30,7 +32,7 @@ func (s *OrderService) CreateOrder(ctx context.Context, email string, items []do
 	total := 0.0
 	stockUpdates := make(map[int64]int) // Map to track quantity changes per product
 
-	for _, item := range items {
+	for i, item := range items {
 		// Get product details
 		product, err := s.productRepo.GetByID(ctx, item.ProductID)
 		if err != nil {
@@ -41,44 +43,31 @@ func (s *OrderService) CreateOrder(ctx context.Context, email string, items []do
 		// Accumulate quantity requests (to handle multiple items of same product)
 		stockUpdates[item.ProductID] += item.Quantity
 
-		// Calculate item price if not provided
-		if item.Price == 0 {
-			item.Price = product.Price
-		}
+		// The price always comes from the catalog, never from the client
+		items[i].Price = product.Price
+		items[i].ProductName = product.Name
 
-		total += item.Price * float64(item.Quantity)
+		total += items[i].Price * float64(item.Quantity)
 	}
 
-	// Validate stock for all products before creating the order
-	for productID, quantity := range stockUpdates {
-		query := `
-			SELECT Stock
-			FROM Production.Products WITH (NOLOCK)
-			WHERE Id = @id
+	// Stock, order and items are saved together or not at all
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	// Lock products in a fixed order so that concurrent orders cannot deadlock
+	for _, productID := range slices.Sorted(maps.Keys(stockUpdates)) {
+		quantity := stockUpdates[productID]
+
+		// The stock condition makes the check and the decrement a single atomic step
+		updateQuery := `
+			UPDATE Production.Products
+			SET Stock = Stock - @quantity
+			WHERE Id = @id AND Stock >= @quantity
 		`
-
-		row := s.db.QueryRowContext(ctx, query, sql.Named("id", productID))
-
-		var currentStock int
-		err := row.Scan(&currentStock)
-		if err == sql.ErrNoRows {
-			return nil, domain.NewDomainError(domain.ErrCodeProductNotFound,
-				fmt.Sprintf("Product %d not found", productID))
-		}
-		if err != nil {
-			return nil, err
-		}
-
-		// CRITICAL CHECK: Ensure stock doesn't go negative
-		if currentStock < quantity {
-			return nil, domain.NewDomainError(domain.ErrCodeInsufficientStock,
-				fmt.Sprintf("Product %d: insufficient stock. Available: %d, Requested: %d",
-					productID, currentStock, quantity))
-		}
-
-		// Update stock for the product
-		updateQuery := `UPDATE Production.Products SET Stock = Stock - @quantity WHERE Id = @id`
-		result, err := s.db.ExecContext(ctx, updateQuery,
+		result, err := tx.ExecContext(ctx, updateQuery,
 			sql.Named("quantity", quantity),
 			sql.Named("id", productID),
 		)
@@ -92,8 +81,19 @@ func (s *OrderService) CreateOrder(ctx context.Context, email string, items []do
 		}
 
 		if rowsAffected == 0 {
-			return nil, domain.NewDomainError(domain.ErrCodeProductNotFound,
-				fmt.Sprintf("Product %d not found", productID))
+			var currentStock int
+			err := tx.QueryRowContext(ctx, `SELECT Stock FROM Production.Products WHERE Id = @id`,
+				sql.Named("id", productID)).Scan(&currentStock)
+			if err == sql.ErrNoRows {
+				return nil, domain.NewDomainError(domain.ErrCodeProductNotFound,
+					fmt.Sprintf("Product %d not found", productID))
+			}
+			if err != nil {
+				return nil, err
+			}
+			return nil, domain.NewDomainError(domain.ErrCodeInsufficientStock,
+				fmt.Sprintf("Product %d: insufficient stock. Available: %d, Requested: %d",
+					productID, currentStock, quantity))
 		}
 	}
 
@@ -110,13 +110,13 @@ func (s *OrderService) CreateOrder(ctx context.Context, email string, items []do
 		SELECT SCOPE_IDENTITY() AS Id
 	`
 
-	row := s.db.QueryRowContext(ctx, orderQuery,
+	row := tx.QueryRowContext(ctx, orderQuery,
 		sql.Named("email", order.Email),
 		sql.Named("total", order.Total),
 		sql.Named("status", order.Status),
 		sql.Named("createdAt", order.CreatedAt),
 	)
-	err := row.Scan(&order.ID)
+	err = row.Scan(&order.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ func (s *OrderService) CreateOrder(ctx context.Context, email string, items []do
 	`
 
 	for _, item := range items {
-		_, err = s.db.ExecContext(ctx, itemQuery,
+		_, err = tx.ExecContext(ctx, itemQuery,
 			sql.Named("orderId", order.ID),
 			sql.Named("productId", item.ProductID),
 			sql.Named("quantity", item.Quantity),
@@ -137,6 +137,10 @@ func (s *OrderService) CreateOrder(ctx context.Context, email string, items []do
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
 	}
 
 	return order, nil

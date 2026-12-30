@@ -82,30 +82,41 @@ func (r *OrderRepository) GetByID(ctx context.Context, id int64) (*domain.Order,
 		return nil, err
 	}
 
-	// Get items
-	itemsQuery := `
-		SELECT ProductId, Quantity, Price
-		FROM Production.OrderItems (NOLOCK)
-		WHERE OrderId = @orderId
+	order.Items, err = r.getItems(ctx, order.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	return order, nil
+}
+
+// getItems retrieves the items of an order along with their product names
+func (r *OrderRepository) getItems(ctx context.Context, orderID int64) ([]domain.OrderItem, error) {
+	query := `
+		SELECT i.ProductId, p.Name, i.Quantity, i.Price
+		FROM Production.OrderItems i (NOLOCK)
+		JOIN Production.Products p (NOLOCK) ON p.Id = i.ProductId
+		WHERE i.OrderId = @orderId
+		ORDER BY i.Id
 	`
 
-	rows, err := r.db.QueryContext(ctx, itemsQuery, sql.Named("orderId", id))
+	rows, err := r.db.QueryContext(ctx, query, sql.Named("orderId", orderID))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	order.Items = []domain.OrderItem{}
+	items := []domain.OrderItem{}
 	for rows.Next() {
 		item := domain.OrderItem{}
-		err := rows.Scan(&item.ProductID, &item.Quantity, &item.Price)
+		err := rows.Scan(&item.ProductID, &item.ProductName, &item.Quantity, &item.Price)
 		if err != nil {
 			return nil, err
 		}
-		order.Items = append(order.Items, item)
+		items = append(items, item)
 	}
 
-	return order, rows.Err()
+	return items, rows.Err()
 }
 
 // GetAll retrieves all orders
@@ -131,29 +142,10 @@ func (r *OrderRepository) GetAll(ctx context.Context) ([]*domain.Order, error) {
 			return nil, err
 		}
 
-		// Get items for this order
-		itemsQuery := `
-			SELECT ProductId, Quantity, Price
-			FROM Production.OrderItems (NOLOCK)
-			WHERE OrderId = @orderId
-		`
-
-		itemRows, err := r.db.QueryContext(ctx, itemsQuery, sql.Named("orderId", order.ID))
+		order.Items, err = r.getItems(ctx, order.ID)
 		if err != nil {
 			return nil, err
 		}
-
-		order.Items = []domain.OrderItem{}
-		for itemRows.Next() {
-			item := domain.OrderItem{}
-			err := itemRows.Scan(&item.ProductID, &item.Quantity, &item.Price)
-			if err != nil {
-				itemRows.Close()
-				return nil, err
-			}
-			order.Items = append(order.Items, item)
-		}
-		itemRows.Close()
 
 		orders = append(orders, order)
 	}
@@ -184,29 +176,10 @@ func (r *OrderRepository) GetByEmail(ctx context.Context, email string) ([]*doma
 			return nil, err
 		}
 
-		// Get items for this order
-		itemsQuery := `
-			SELECT ProductId, Quantity, Price
-			FROM Production.OrderItems (NOLOCK)
-			WHERE OrderId = @orderId
-		`
-
-		itemRows, err := r.db.QueryContext(ctx, itemsQuery, sql.Named("orderId", order.ID))
+		order.Items, err = r.getItems(ctx, order.ID)
 		if err != nil {
 			return nil, err
 		}
-
-		order.Items = []domain.OrderItem{}
-		for itemRows.Next() {
-			item := domain.OrderItem{}
-			err := itemRows.Scan(&item.ProductID, &item.Quantity, &item.Price)
-			if err != nil {
-				itemRows.Close()
-				return nil, err
-			}
-			order.Items = append(order.Items, item)
-		}
-		itemRows.Close()
 
 		orders = append(orders, order)
 	}

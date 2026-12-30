@@ -24,9 +24,10 @@ func NewProduct(name string, price float64, stock int) *Product {
 
 // OrderItem represents an item in an order
 type OrderItem struct {
-	ProductID int64   `json:"product_id"`
-	Quantity  int     `json:"quantity"`
-	Price     float64 `json:"price"`
+	ProductID   int64   `json:"product_id"`
+	ProductName string  `json:"product_name"`
+	Quantity    int     `json:"quantity"`
+	Price       float64 `json:"price"`
 }
 
 // Order represents a customer order

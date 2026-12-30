@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"sync"
 	"testing"
 
@@ -156,6 +157,51 @@ func TestStockIntegrity100ConcurrentOrders(t *testing.T) {
 	t.Logf("✓ Final stock %d = Initial stock %d - Successful orders %d", finalProduct.Stock, initialStock, successCount)
 }
 
+// An order with several products is saved completely or not at all
+func TestOrderWithSeveralProducts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping database test in short mode")
+	}
+
+	testDB := setupTestDatabase(t)
+	defer testDB.Close()
+
+	productRepo := repository.NewProductRepository(testDB)
+	orderRepo := repository.NewOrderRepository(testDB)
+	orderService := service.NewOrderService(orderRepo, productRepo, testDB)
+	ctx := context.Background()
+
+	first := domain.NewProduct("First", 10, 5)
+	second := domain.NewProduct("Second", 20, 1)
+	require.NoError(t, productRepo.Create(ctx, first))
+	require.NoError(t, productRepo.Create(ctx, second))
+
+	_, err := orderService.CreateOrder(ctx, "multi@example.com", []domain.OrderItem{
+		{ProductID: first.ID, Quantity: 2},
+		{ProductID: second.ID, Quantity: 2},
+	})
+	require.Error(t, err)
+
+	unchanged, err := productRepo.GetByID(ctx, first.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 5, unchanged.Stock, "a rejected order must not take stock")
+
+	_, err = orderService.CreateOrder(ctx, "multi@example.com", []domain.OrderItem{
+		{ProductID: first.ID, Quantity: 2, Price: 0.01}, // a client price must be ignored
+		{ProductID: second.ID, Quantity: 1},
+	})
+	require.NoError(t, err)
+
+	orders, err := orderService.GetOrdersByEmail(ctx, "multi@example.com")
+	require.NoError(t, err)
+	require.Len(t, orders, 1)
+	assert.Equal(t, 40.0, orders[0].Total)
+	assert.Equal(t, []domain.OrderItem{
+		{ProductID: first.ID, ProductName: "First", Quantity: 2, Price: 10},
+		{ProductID: second.ID, ProductName: "Second", Quantity: 1, Price: 20},
+	}, orders[0].Items)
+}
+
 // orderResult holds the result of a concurrent order attempt
 type orderResult struct {
 	orderIndex int
@@ -164,35 +210,39 @@ type orderResult struct {
 	error      error
 }
 
-// setupTestDatabase creates a connection to test database
-// This is a placeholder - in production, this should connect to a real test SQL Server
+// setupTestDatabase connects to InventoryTestDB, creating it if needed, and empties it.
+// It fails instead of skipping so that a missing database cannot look like a passing test.
 func setupTestDatabase(t *testing.T) *sql.DB {
-	// For this implementation, you would need a test SQL Server running
-	// Or modify this to use SQLite for testing
-	connectionString := fmt.Sprintf("server=%s;user id=%s;password=%s;port=%s;database=%s",
-		"localhost", "sa", "YourPasswordHere@123", "1433", "InventoryTestDB")
+	t.Helper()
 
-	database, err := db.InitDB(connectionString)
-	if err != nil {
-		t.Skipf("Skipping test: cannot connect to test database: %v", err)
+	env := func(key, fallback string) string {
+		if value := os.Getenv(key); value != "" {
+			return value
+		}
+		return fallback
+	}
+	// The database name is fixed because its contents are deleted
+	connect := func(database string) *sql.DB {
+		conn, err := db.InitDB(fmt.Sprintf("server=%s;user id=%s;password=%s;port=%s;database=%s",
+			env("DB_SERVER", "localhost"), env("DB_USER", "sa"),
+			env("DB_PASSWORD", "StrongPass@123"), env("DB_PORT", "1433"), database))
+		require.NoError(t, err, "SQL Server is required; use -short to skip database tests")
+		return conn
 	}
 
-	//Create schema
-	err = db.CreateSchema(database)
-	if err != nil {
-		t.Skipf("Skipping test: cannot create schema: %v", err)
-	}
+	master := connect("master")
+	defer master.Close()
+	_, err := master.Exec("IF DB_ID('InventoryTestDB') IS NULL CREATE DATABASE InventoryTestDB")
+	require.NoError(t, err)
 
-	// Create tables
-	err = db.CreateTables(database)
-	if err != nil {
-		t.Skipf("Skipping test: cannot create tables: %v", err)
-	}
+	database := connect("InventoryTestDB")
+	require.NoError(t, db.CreateSchema(database))
+	require.NoError(t, db.CreateTables(database))
 
-	// Clean up tables for test
-	database.Exec("DELETE FROM Production.OrderItems")
-	database.Exec("DELETE FROM Production.Orders")
-	database.Exec("DELETE FROM Production.Products")
+	for _, table := range []string{"OrderItems", "Orders", "Products"} {
+		_, err := database.Exec("DELETE FROM Production." + table)
+		require.NoError(t, err)
+	}
 
 	return database
 }

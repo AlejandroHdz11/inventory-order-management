@@ -12,9 +12,8 @@ import (
 type CreateOrderRequest struct {
 	Email string `json:"email"`
 	Items []struct {
-		ProductID int64   `json:"product_id"`
-		Quantity  int     `json:"quantity"`
-		Price     float64 `json:"price,omitempty"`
+		ProductID int64 `json:"product_id"`
+		Quantity  int   `json:"quantity"`
 	} `json:"items"`
 }
 
@@ -44,7 +43,6 @@ func (s *Server) createOrder(w http.ResponseWriter, r *http.Request) {
 		items[i] = domain.OrderItem{
 			ProductID: item.ProductID,
 			Quantity:  item.Quantity,
-			Price:     item.Price,
 		}
 	}
 

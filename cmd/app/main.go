@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/joho/godotenv"
 
@@ -36,7 +37,13 @@ func main() {
 	connectionString := fmt.Sprintf("server=%s;user id=%s;password=%s;port=%s;database=%s",
 		config.DBServer, config.DBUser, config.DBPassword, config.DBPort, config.DBName)
 
+	// SQL Server accepts connections before its databases are online, so retry
 	database, err := db.InitDB(connectionString)
+	for attempt := 1; err != nil && attempt < 15; attempt++ {
+		log.Printf("Database not ready (attempt %d/15): %v", attempt, err)
+		time.Sleep(2 * time.Second)
+		database, err = db.InitDB(connectionString)
+	}
 	if err != nil {
 		log.Fatalf("Failed to initialize database: %v", err)
 	}
@@ -72,9 +79,9 @@ func loadConfig() AppConfig {
 		ServerHost: getEnv("SERVER_HOST", "0.0.0.0"),
 		ServerPort: getEnv("SERVER_PORT", "8080"),
 		DBServer:   getEnv("DB_SERVER", "localhost"),
-		DBName:     getEnv("DB_NAME", "InventoryDB"),
+		DBName:     getEnv("DB_NAME", "Inventory"),
 		DBUser:     getEnv("DB_USER", "sa"),
-		DBPassword: getEnv("DB_PASSWORD", "YourPasswordHere"),
+		DBPassword: getEnv("DB_PASSWORD", "StrongPass@123"),
 		DBPort:     getEnv("DB_PORT", "1433"),
 		AdminToken: getEnv("ADMIN_TOKEN", "admin-secret-token"),
 	}
