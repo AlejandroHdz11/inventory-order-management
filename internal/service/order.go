@@ -102,10 +102,15 @@ func (s *OrderService) CreateOrder(ctx context.Context, email string, items []do
 	order.Total = total
 	order.Status = "completed"
 
+	var userID sql.NullInt64
+	if user := domain.UserFromContext(ctx); user != nil {
+		userID = sql.NullInt64{Int64: user.ID, Valid: true}
+	}
+
 	// Insert order into transaction
 	orderQuery := `
-		INSERT INTO Production.Orders (Email, Total, Status, CreatedAt)
-		VALUES (@email, @total, @status, @createdAt)
+		INSERT INTO Production.Orders (Email, Total, Status, CreatedAt, UserId)
+		VALUES (@email, @total, @status, @createdAt, @userId)
 
 		SELECT SCOPE_IDENTITY() AS Id
 	`
@@ -115,6 +120,7 @@ func (s *OrderService) CreateOrder(ctx context.Context, email string, items []do
 		sql.Named("total", order.Total),
 		sql.Named("status", order.Status),
 		sql.Named("createdAt", order.CreatedAt),
+		sql.Named("userId", userID),
 	)
 	err = row.Scan(&order.ID)
 	if err != nil {

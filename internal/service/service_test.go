@@ -239,7 +239,7 @@ func setupTestDatabase(t *testing.T) *sql.DB {
 	require.NoError(t, db.CreateSchema(database))
 	require.NoError(t, db.CreateTables(database))
 
-	for _, table := range []string{"OrderItems", "Orders", "Products"} {
+	for _, table := range []string{"OrderItems", "Orders", "Products", "Tokens", "Users"} {
 		_, err := database.Exec("DELETE FROM Production." + table)
 		require.NoError(t, err)
 	}

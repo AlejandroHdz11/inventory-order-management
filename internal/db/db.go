@@ -92,6 +92,35 @@ func CreateTables(db *sql.DB) error {
 		return fmt.Errorf("failed to create OrderItems table: %w", err)
 	}
 
+	authStatements := []string{
+		`IF OBJECT_ID('Production.Users', 'U') IS NULL
+		CREATE TABLE Production.Users (
+			Id BIGINT PRIMARY KEY IDENTITY(1,1),
+			Username NVARCHAR(100) NOT NULL UNIQUE,
+			PasswordHash VARBINARY(32) NOT NULL,
+			PasswordSalt VARBINARY(16) NOT NULL,
+			Role NVARCHAR(20) NOT NULL CHECK (Role IN ('admin', 'client')),
+			CreatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+		)`,
+		`IF OBJECT_ID('Production.Tokens', 'U') IS NULL
+		CREATE TABLE Production.Tokens (
+			Id BIGINT PRIMARY KEY IDENTITY(1,1),
+			UserId BIGINT NOT NULL REFERENCES Production.Users(Id) ON DELETE CASCADE,
+			TokenHash VARBINARY(32) NOT NULL UNIQUE,
+			ExpiresAt DATETIME2 NOT NULL,
+			SessionExpiresAt DATETIME2 NOT NULL,
+			CreatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+		)`,
+		// Added separately so that existing Orders tables get the column too
+		`IF COL_LENGTH('Production.Orders', 'UserId') IS NULL
+		ALTER TABLE Production.Orders ADD UserId BIGINT NULL REFERENCES Production.Users(Id)`,
+	}
+	for _, statement := range authStatements {
+		if _, err = db.Exec(statement); err != nil {
+			return fmt.Errorf("failed to create authentication tables: %w", err)
+		}
+	}
+
 	log.Println("Tables created/verified successfully")
 
 	return nil

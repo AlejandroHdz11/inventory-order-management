@@ -7,6 +7,9 @@ const (
 	ErrCodeOrderNotFound      = "ORDER_NOT_FOUND"
 	ErrCodeInvalidInput       = "INVALID_INPUT"
 	ErrCodeUnauthorized       = "UNAUTHORIZED"
+	ErrCodeTokenExpired       = "TOKEN_EXPIRED"
+	ErrCodeInvalidCredentials = "INVALID_CREDENTIALS"
+	ErrCodeForbidden          = "FORBIDDEN"
 	ErrCodePartialFulfillment = "PARTIAL_FULFILLMENT"
 )
 

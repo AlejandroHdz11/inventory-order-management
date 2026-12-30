@@ -153,16 +153,22 @@ func (r *OrderRepository) GetAll(ctx context.Context) ([]*domain.Order, error) {
 	return orders, rows.Err()
 }
 
-// GetByEmail retrieves orders by email
+// GetByEmail retrieves orders by email. A client only gets the orders they created.
 func (r *OrderRepository) GetByEmail(ctx context.Context, email string) ([]*domain.Order, error) {
+	var ownerID sql.NullInt64
+	if user := domain.UserFromContext(ctx); user != nil && user.Role == domain.RoleClient {
+		ownerID = sql.NullInt64{Int64: user.ID, Valid: true}
+	}
+
 	query := `
 		SELECT Id, Email, Total, Status, CreatedAt
 		FROM Production.Orders (NOLOCK)
-		WHERE Email = @email
+		WHERE Email = @email AND (@ownerId IS NULL OR UserId = @ownerId)
 		ORDER BY CreatedAt DESC
 	`
 
-	rows, err := r.db.QueryContext(ctx, query, sql.Named("email", email))
+	rows, err := r.db.QueryContext(ctx, query,
+		sql.Named("email", email), sql.Named("ownerId", ownerID))
 	if err != nil {
 		return nil, err
 	}

@@ -10,11 +10,7 @@ import { Column } from 'primereact/column';
 import { productService, orderService } from '../services/api';
 import './Pages.css';
 
-export default function AdminPanel({ onLogin, adminToken, isAdmin }) {
-  const [token, setToken] = useState('');
-  const [loginError, setLoginError] = useState(null);
-  const [showLoginDialog, setShowLoginDialog] = useState(!isAdmin);
-
+export default function AdminPanel() {
   // Product creation
   const [showProductDialog, setShowProductDialog] = useState(false);
   const [productName, setProductName] = useState('');
@@ -29,21 +25,8 @@ export default function AdminPanel({ onLogin, adminToken, isAdmin }) {
   const [ordersError, setOrdersError] = useState(null);
 
   useEffect(() => {
-    if (isAdmin) {
-      loadAllOrders();
-    }
-  }, [isAdmin]);
-
-  const handleLogin = (e) => {
-    e.preventDefault();
-    if (!token) {
-      setLoginError('Token is required');
-      return;
-    }
-    onLogin(token);
-    setShowLoginDialog(false);
-    setToken('');
-  };
+    loadAllOrders();
+  }, []);
 
   const handleCreateProduct = async (e) => {
     e.preventDefault();
@@ -109,34 +92,6 @@ export default function AdminPanel({ onLogin, adminToken, isAdmin }) {
   const itemsTemplate = (rowData) => {
     return `${rowData.items?.length || 0} items`;
   };
-
-  if (!isAdmin) {
-    return (
-      <Card title="Admin Access" className="page-card">
-        <Message
-          severity="info"
-          text="Enter your admin token to access the admin panel"
-          style={{ marginBottom: '1rem' }}
-        />
-
-        <form onSubmit={handleLogin}>
-          {loginError && <Message severity="error" text={loginError} style={{ marginBottom: '1rem' }} />}
-
-          <div className="form-group">
-            <label>Admin Token</label>
-            <InputText
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="Enter admin token"
-              type="password"
-            />
-          </div>
-
-          <Button label="Login" type="submit" className="p-button-warning" />
-        </form>
-      </Card>
-    );
-  }
 
   return (
     <div className="admin-panel">

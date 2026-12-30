@@ -9,12 +9,11 @@ import { Button } from 'primereact/button';
 import { orderService } from '../services/api';
 import './Pages.css';
 
-export default function OrdersList({ adminToken }) {
+export default function OrdersList({ isAdmin }) {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [searchEmail, setSearchEmail] = useState('');
-  const [isAdmin] = useState(!!adminToken);
 
   useEffect(() => {
     if (isAdmin) {

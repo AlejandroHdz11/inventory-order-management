@@ -9,7 +9,7 @@ Inventory and order management built with Go, React and SQL Server. Its main gua
 | Administrator | Create products (name, price, stock) and list all orders with their total and products |
 | Customer | List products with stock, create an order with several products and quantities, and search orders by email |
 
-An order is accepted completely or rejected completely. There are no partially fulfilled orders.
+Both roles sign in with username and password. An order is accepted completely or rejected completely. There are no partially fulfilled orders.
 
 ## Architecture
 
@@ -103,44 +103,75 @@ The API reads environment variables, and loads a `.env` file from the working di
 | `DB_NAME` | `Inventory` | Database, which must already exist |
 | `DB_USER` | `sa` | Database user |
 | `DB_PASSWORD` | `StrongPass@123` | Placeholder; always set it |
-| `ADMIN_TOKEN` | `admin-secret-token` | Token for `/admin` endpoints; change it outside local development |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `admin` / `Admin@123` | Administrator account created at startup |
+| `CLIENT_USERNAME` / `CLIENT_PASSWORD` | `client` / `Client@123` | Customer account created at startup |
+| `TOKEN_TTL` | `1h` | Lifetime of a token |
+| `SESSION_TTL` | `8h` | How long after login a token can still be renewed |
+
+The default passwords are for local development only. The accounts are created when they don't exist; changing a password variable later does **not** update an existing account.
 
 ## Using the web app
 
-**Customer**
+Sign in with one of the accounts above. The tabs depend on the role, and **Logout** revokes the token.
+
+**Customer** (`client`)
 
 1. **Products**: products with stock greater than 0. Stock below 5 is highlighted.
 2. **Create Order**: enter an email, add one or more products with their quantities, and submit. Adding the same product again increases its quantity.
-3. **My Orders**: search by email to see each order with its products.
+3. **My Orders**: search by email to see your orders with their products.
 
-**Administrator**
+**Administrator** (`admin`)
 
-1. Open the **Admin** tab and enter the admin token.
-2. **Admin Panel**: create products and see a summary of all orders.
-3. **Orders**: all orders, with the products, quantities and prices of each one.
-4. **Logout** removes the stored token.
+1. **Admin Panel**: create products and see a summary of all orders.
+2. **Orders**: all orders, with the products, quantities and prices of each one.
+3. **Products** and **Create Order** work as for a customer.
 
-The token is checked by the API on each admin request, not at login. With a wrong token the admin screens open but their requests fail. Reloading the page leaves admin mode.
+The web app renews an expired token without asking for the password. When the session ends it returns to the sign-in screen. The session is kept in `localStorage`, so it survives a page reload.
+
+## Authentication
+
+```bash
+curl -X POST http://localhost:8080/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username": "admin", "password": "Admin@123"}'
+```
+
+```json
+{"data": {"token": "<token>", "expires_at": "2026-01-15T11:30:00Z", "user": {"id": 1, "username": "admin", "role": "admin"}}}
+```
+
+Send the token as `Authorization: Bearer <token>` on every request except `/health` and `/auth/login`.
+
+- A token expires after `TOKEN_TTL` (1 hour). The API then answers `401 TOKEN_EXPIRED`.
+- `POST /auth/refresh`, sent with the expired (or still valid) token, returns a new one and revokes the old one.
+- Renewal stops `SESSION_TTL` (8 hours) after the login, so a stolen token cannot be renewed forever.
+- `POST /auth/logout` revokes the token.
+- Passwords are stored as PBKDF2-SHA256 hashes with a random salt per user. Only the SHA-256 hash of each token is stored.
 
 ## API
 
 Successful responses are wrapped in `{"data": ...}` and errors are `{"error": "CODE", "message": "..."}`.
 
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| GET | `/health` | No | `{"status":"ok"}` (does not check the database) |
-| GET | `/products` | No | All products |
-| GET | `/products/available` | No | Products with stock greater than 0 |
-| POST | `/orders` | No | Create an order |
-| GET | `/orders/email/{email}` | No | Orders of an email, newest first |
-| POST | `/admin/products` | Bearer | Create a product |
-| GET | `/admin/orders` | Bearer | All orders, newest first |
+| Method | Path | Access | Description |
+|--------|------|--------|-------------|
+| GET | `/health` | Public | `{"status":"ok"}` (does not check the database) |
+| POST | `/auth/login` | Public | Get a token |
+| POST | `/auth/refresh` | Token, may be expired | Replace the token |
+| POST | `/auth/logout` | Any role | Revoke the token |
+| GET | `/products` | Any role | All products |
+| GET | `/products/available` | Any role | Products with stock greater than 0 |
+| POST | `/orders` | Any role | Create an order |
+| GET | `/orders/email/{email}` | Any role | Orders of an email, newest first. A customer only gets orders created with their own account |
+| POST | `/admin/products` | Admin | Create a product |
+| GET | `/admin/orders` | Admin | All orders, newest first |
+
+In the examples, `$TOKEN` is the value returned by `/auth/login`.
 
 ### Create a product
 
 ```bash
 curl -X POST http://localhost:8080/admin/products \
-  -H "Authorization: Bearer admin-secret-token" \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name": "Widget Pro", "price": 29.99, "stock": 100}'
 ```
@@ -157,6 +188,7 @@ curl -X POST http://localhost:8080/admin/products \
 
 ```bash
 curl -X POST http://localhost:8080/orders \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"email": "customer@example.com", "items": [{"product_id": 1, "quantity": 5}, {"product_id": 2, "quantity": 1}]}'
 ```
@@ -192,7 +224,10 @@ Prices and the total are always calculated from the catalog. A price sent by the
 | Status | Code | Cause |
 |--------|------|-------|
 | 400 | `INVALID_INPUT` | Malformed body, missing email or items, or a non-positive `product_id` or `quantity` |
-| 401 | `UNAUTHORIZED` | Missing, malformed or wrong admin token |
+| 401 | `INVALID_CREDENTIALS` | Wrong username or password |
+| 401 | `UNAUTHORIZED` | Missing, malformed or revoked token, or the session ended |
+| 401 | `TOKEN_EXPIRED` | The token expired; call `/auth/refresh` |
+| 403 | `FORBIDDEN` | The role cannot use this endpoint |
 | 404 | `PRODUCT_NOT_FOUND` | An item refers to a product that does not exist |
 | 409 | `INSUFFICIENT_STOCK` | Requested quantity exceeds the stock |
 | 500 | `INTERNAL_ERROR` | Unexpected error |
@@ -225,6 +260,8 @@ go test -short ./...    # skips database tests
 |------|--------|
 | `TestStockIntegrity100ConcurrentOrders` | 100 simultaneous one-unit orders on a product with 10 units: exactly 10 accepted, 90 rejected, final stock 0 |
 | `TestOrderWithSeveralProducts` | Several products in one order, listed with their names, catalog prices used |
+| `TestPasswordHashUsesSalt`, `TestTokenLifecycle` | Password hashing; login, expiry, renewal and logout |
+| `TestRoutesRequireAuthorization` | 401 and 403 responses of the routes (no database) |
 | `TestNewProduct`, `TestNewOrder`, `TestDomainError` | Domain types |
 
 Run only the concurrency test:
@@ -253,7 +290,7 @@ They check whitespace, file endings, YAML and JSON, merge conflicts, large files
 ├── internal/
 │   ├── db/                  # Connection, schema and tables
 │   ├── domain/              # Entities, interfaces, errors
-│   ├── middleware/          # Admin authentication
+│   ├── middleware/          # Authentication and roles
 │   ├── repository/          # SQL queries
 │   ├── server/              # Routes and HTTP handlers
 │   └── service/             # Business logic and integration tests
@@ -276,10 +313,11 @@ A short command list is in the [Quick reference](docs/quick-reference.md).
 | `Login failed for user 'sa'` | The password differs from the one the volume was created with. See [Changing the SQL Server password](#changing-the-sql-server-password) |
 | `bind: Only one usage of each socket address` | Port 8080 is in use. Stop the `api` container or the other process |
 | Frontend cannot reach the API | Check `curl http://localhost:8080/health` and `REACT_APP_API_URL` |
-| Admin requests return 401 | The token entered must match `ADMIN_TOKEN`. Log out and log in again |
+| Login fails after changing `ADMIN_PASSWORD` or `CLIENT_PASSWORD` | Existing accounts keep their password. Delete the row in `Production.Users` and restart the API |
+| The web app has no sign-in screen, or its requests return 401 | Rebuild both images: `docker compose up -d --build` |
 
 View logs with `docker compose logs -f api` (or `mssql`, `frontend`).
 
 ## Known limitations
 
-This is a technical exercise, not a production-ready system. In particular there is no HTTPS, anyone can read the orders of any email, and the API does not validate the email format. The full list is in [Next steps](docs/next-steps.md).
+This is a technical exercise, not a production-ready system. In particular there is no HTTPS, login attempts are not rate limited, there is no user registration, and the API does not validate the email format. The full list is in [Next steps](docs/next-steps.md).

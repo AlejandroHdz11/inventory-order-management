@@ -11,29 +11,38 @@ docker compose up -d --build
 - Frontend: http://localhost:3000
 - API: http://localhost:8080
 - SQL Server: localhost:1433 (`sa` / `StrongPass@123`)
-- Admin token: `admin-secret-token`
+- Accounts (development only): `admin` / `Admin@123`, `client` / `Client@123`
 
 ## API
 
 ```bash
 # Public
 curl http://localhost:8080/health
-curl http://localhost:8080/products
-curl http://localhost:8080/products/available
-curl http://localhost:8080/orders/email/customer@example.com
+curl -X POST http://localhost:8080/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username": "admin", "password": "Admin@123"}'
+
+# Any role: set TOKEN to data.token from the login response
+curl http://localhost:8080/products -H "Authorization: Bearer $TOKEN"
+curl http://localhost:8080/products/available -H "Authorization: Bearer $TOKEN"
+curl http://localhost:8080/orders/email/customer@example.com -H "Authorization: Bearer $TOKEN"
 
 curl -X POST http://localhost:8080/orders \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"email": "customer@example.com", "items": [{"product_id": 1, "quantity": 2}]}'
 
 # Admin
 curl -X POST http://localhost:8080/admin/products \
-  -H "Authorization: Bearer admin-secret-token" \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name": "Widget Pro", "price": 29.99, "stock": 100}'
 
-curl http://localhost:8080/admin/orders \
-  -H "Authorization: Bearer admin-secret-token"
+curl http://localhost:8080/admin/orders -H "Authorization: Bearer $TOKEN"
+
+# Renew an expired token, or revoke it
+curl -X POST http://localhost:8080/auth/refresh -H "Authorization: Bearer $TOKEN"
+curl -X POST http://localhost:8080/auth/logout -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Tests

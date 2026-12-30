@@ -19,12 +19,12 @@ type Server struct {
 	router         *chi.Mux
 	productService domain.ProductService
 	orderService   domain.OrderService
-	adminToken     string
+	authService    domain.AuthService
 	db             *sql.DB
 }
 
 // NewServer creates a new HTTP server
-func NewServer(db *sql.DB, adminToken string) *Server {
+func NewServer(db *sql.DB, authService domain.AuthService) *Server {
 	// Initialize repositories
 	productRepo := repository.NewProductRepository(db)
 	orderRepo := repository.NewOrderRepository(db)
@@ -37,7 +37,7 @@ func NewServer(db *sql.DB, adminToken string) *Server {
 		router:         chi.NewRouter(),
 		productService: productService,
 		orderService:   orderService,
-		adminToken:     adminToken,
+		authService:    authService,
 		db:             db,
 	}
 
@@ -71,21 +71,26 @@ func (s *Server) setupRoutes() {
 	// Health check
 	s.router.Get("/health", s.health)
 
-	// Products routes (public - anyone can list products)
-	s.router.Get("/products", s.listProducts)
-	s.router.Get("/products/available", s.listAvailableProducts)
+	// Login is public; refresh accepts expired tokens, so it validates on its own
+	s.router.Post("/auth/login", s.login)
+	s.router.Post("/auth/refresh", s.refresh)
 
-	// Admin routes (protected)
-	adminRoutes := chi.NewRouter()
-	adminRoutes.Use(middlewareAuth.AdminAuthMiddleware(s.adminToken))
-	adminRoutes.Post("/products", s.createProduct)
-	adminRoutes.Get("/orders", s.listOrders)
+	// Every other route requires a valid token
+	s.router.Group(func(r chi.Router) {
+		r.Use(middlewareAuth.Authenticate(s.authService))
 
-	s.router.Mount("/admin", adminRoutes)
+		r.Post("/auth/logout", s.logout)
+		r.Get("/products", s.listProducts)
+		r.Get("/products/available", s.listAvailableProducts)
+		r.Post("/orders", s.createOrder)
+		r.Get("/orders/email/{email}", s.getOrdersByEmail)
 
-	// Orders routes (public)
-	s.router.Post("/orders", s.createOrder)
-	s.router.Get("/orders/email/{email}", s.getOrdersByEmail)
+		r.Route("/admin", func(admin chi.Router) {
+			admin.Use(middlewareAuth.RequireRole(domain.RoleAdmin))
+			admin.Post("/products", s.createProduct)
+			admin.Get("/orders", s.listOrders)
+		})
+	})
 }
 
 // Router returns the chi router
