@@ -5,21 +5,21 @@ services:
     image: mcr.microsoft.com/mssql/server:2022-latest
     environment:
       ACCEPT_EULA: "Y"
-      SA_PASSWORD: "YourPasswordHere@123"
+      SA_PASSWORD: "StrongPass@123"
       MSSQL_PID: "Developer"
     ports:
       - "1433:1433"
     volumes:
       - mssql_data:/var/opt/mssql
     healthcheck:
-      test: ["CMD", "/opt/mssql-tools18/bin/sqlcmd", "-C", "-S", "localhost", "-U", "sa", "-P", "YourPasswordHere@123", "-Q", "SELECT 1", "-b"]
+      test: ["CMD", "/opt/mssql-tools18/bin/sqlcmd", "-C", "-S", "localhost", "-U", "sa", "-P", "StrongPass@123", "-Q", "SELECT 1", "-b"]
       interval: 10s
       timeout: 5s
       retries: 10
 
   mssql-init:
     image: mcr.microsoft.com/mssql/server:2022-latest
-    command: ["/opt/mssql-tools18/bin/sqlcmd", "-C", "-S", "mssql", "-U", "sa", "-P", "YourPasswordHere@123", "-Q", "IF DB_ID('InventoryDB') IS NULL CREATE DATABASE InventoryDB", "-b"]
+    command: ["/opt/mssql-tools18/bin/sqlcmd", "-C", "-S", "mssql", "-U", "sa", "-P", "StrongPass@123", "-Q", "IF DB_ID('Inventory') IS NULL CREATE DATABASE Inventory", "-b"]
     depends_on:
       mssql:
         condition: service_healthy
@@ -33,15 +33,28 @@ services:
     environment:
       DB_SERVER: mssql
       DB_PORT: 1433
-      DB_NAME: InventoryDB
+      DB_NAME: Inventory
       DB_USER: sa
-      DB_PASSWORD: "YourPasswordHere@123"
+      DB_PASSWORD: "StrongPass@123"
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: 8080
       ADMIN_TOKEN: "admin-secret-token"
     depends_on:
       mssql-init:
         condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      additional_contexts:
+        certs: ./certs
+    ports:
+      - "3000:3000"
+    environment:
+      REACT_APP_API_URL: "http://localhost:8080"
+    depends_on:
+      - api
 
 volumes:
   mssql_data:

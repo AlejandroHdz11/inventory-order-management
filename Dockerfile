@@ -3,10 +3,9 @@ FROM golang:1.27-alpine AS builder
 
 WORKDIR /app
 
-# Build stage
-FROM golang:1.27-alpine AS builder
-
-WORKDIR /app
+# Trust extra root CAs (e.g. a TLS-inspecting corporate proxy) placed in certs/*.crt
+COPY certs/ /tmp/certs/
+RUN for c in /tmp/certs/*.crt; do if [ -f "$c" ]; then cat "$c" >> /etc/ssl/certs/ca-certificates.crt; fi; done
 
 # Copy go mod files
 COPY go.mod go.sum ./
@@ -21,6 +20,10 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -o app ./cmd/app
 
 # Final stage
+FROM alpine:latest
+
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+
 WORKDIR /app
 
 # Copy binary from builder
